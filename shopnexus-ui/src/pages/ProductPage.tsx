@@ -2,14 +2,14 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Star, ShoppingCart, Zap, ChevronLeft, ChevronRight, BadgeCheck, Store, Truck, RefreshCcw, ShieldCheck } from 'lucide-react';
 import { productsApi } from '@/services/api';
-import { DUMMY_CATALOG } from '@/services/dummyCatalog';
 import { useApp } from '@/state/AppContext';
 import type { Product, Review } from '@/types';
 import { Price, Rating } from '@/components/ProductCard';
 
 export default function ProductPage() {
   const { id } = useParams<{ id: string }>();
-  const { addToCart, notify, user } = useApp();
+  const { addToCart, notify, user, categoryLabel } = useApp();
+  const [posting, setPosting] = useState(false);
   const navigate = useNavigate();
   const [product, setProduct] = useState<Product | null | undefined>(undefined);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -23,7 +23,7 @@ export default function ProductPage() {
     setQty(1);
     if (!id) return;
     productsApi.get(id).then(setProduct);
-    productsApi.reviews(id).then(setReviews);
+    productsApi.reviews(id).then(setReviews).catch(() => setReviews([]));
   }, [id]);
 
   if (product === undefined) {
@@ -53,30 +53,34 @@ export default function ProductPage() {
   const off = Math.round(((product.mrp - product.price) / product.mrp) * 100);
   const dist = [5, 4, 3, 2, 1].map((s) => Math.max(1, Math.round(product.ratingCount * (s === Math.round(product.rating) ? 0.42 : s >= 4 ? 0.18 : 0.04) / 10) * 10));
 
-  const submitReview = (e: React.FormEvent) => {
+  const submitReview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reviewForm.comment.trim()) return;
-    const review: Review = {
-      id: `${product.id}-u-${Date.now()}`,
-      productId: product.id,
-      userName: user?.name ?? 'You',
-      rating: reviewForm.rating,
-      title: reviewForm.title.trim() || 'My review',
-      comment: reviewForm.comment.trim(),
-      date: new Date().toISOString(),
-      verified: true,
-    };
-    setReviews((r) => [review, ...r]);
-    setReviewForm({ rating: 5, title: '', comment: '' });
-    notify('Thanks! Your review has been posted.');
+    if (reviewForm.comment.trim().length < 3) return;
+    setPosting(true);
+    try {
+      const review = await productsApi.addReview(product.id, {
+        rating: reviewForm.rating,
+        title: reviewForm.title.trim() || undefined,
+        comment: reviewForm.comment.trim(),
+      });
+      setReviews((r) => [review, ...r]);
+      setReviewForm({ rating: 5, title: '', comment: '' });
+      notify('Thanks! Your review has been posted.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not post your review', 'error');
+    } finally {
+      setPosting(false);
+    }
   };
+
+  const outOfStock = product.stock <= 0;
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-5 sm:px-5">
       <nav className="mb-4 flex items-center gap-1 text-sm text-slate-500">
         <Link to="/" className="hover:text-brand-600">Home</Link>
         <ChevronRight size={14} />
-        <Link to={`/category/${product.category}`} className="capitalize hover:text-brand-600">{DUMMY_CATALOG.categoryLabel(product.category)}</Link>
+        <Link to={`/category/${product.category}`} className="capitalize hover:text-brand-600">{product.categoryLabel ?? categoryLabel(product.category)}</Link>
         <ChevronRight size={14} />
         <span className="truncate text-slate-800">{product.brand}</span>
       </nav>
@@ -107,16 +111,18 @@ export default function ProductPage() {
           </div>
           <div className="mt-4 grid grid-cols-2 gap-3">
             <button
-              onClick={() => { addToCart(product.id, qty); notify(`Added ${qty} item${qty > 1 ? 's' : ''} to cart`); }}
-              className="btn-outline !py-3"
+              onClick={async () => { if (await addToCart(product.id, qty)) notify(`Added ${qty} item${qty > 1 ? 's' : ''} to cart`); }}
+              disabled={outOfStock}
+              className="btn-outline !py-3 disabled:opacity-50"
             >
               <ShoppingCart size={17} /> Add to cart
             </button>
             <button
-              onClick={() => { addToCart(product.id, qty); notify('Going to checkout…', 'info'); navigate('/checkout'); }}
-              className="btn-accent !py-3"
+              onClick={async () => { if (await addToCart(product.id, qty)) navigate(user ? '/checkout' : '/login?returnTo=/checkout'); }}
+              disabled={outOfStock}
+              className="btn-accent !py-3 disabled:opacity-50"
             >
-              <Zap size={17} /> Buy now
+              <Zap size={17} /> {outOfStock ? 'Out of stock' : 'Buy now'}
             </button>
           </div>
         </div>
@@ -137,7 +143,7 @@ export default function ProductPage() {
             <Price price={product.price} mrp={product.mrp} size="lg" />
             <p className="mt-1 text-xs text-slate-500">Inclusive of all taxes · Free delivery above ₹499</p>
             <p className={`mt-2 text-sm font-semibold ${product.stock < 12 ? 'text-rose-600' : 'text-teal-600'}`}>
-              {product.stock < 12 ? `Hurry, only ${product.stock} left in stock!` : 'In stock — ships in 24 hours'}
+              {outOfStock ? 'Currently out of stock' : product.stock < 12 ? `Hurry, only ${product.stock} left in stock!` : 'In stock — ships in 24 hours'}
             </p>
           </div>
 
@@ -222,7 +228,7 @@ export default function ProductPage() {
                   rows={3}
                   className="input-field resize-none"
                 />
-                <button type="submit" className="btn-primary !py-2">Post review</button>
+                <button type="submit" disabled={posting} className="btn-primary !py-2">{posting ? 'Posting…' : 'Post review'}</button>
               </form>
             ) : (
               <div className="card mt-4 flex items-center justify-between gap-4 p-4">
@@ -238,7 +244,7 @@ export default function ProductPage() {
                     <span className="flex items-center gap-0.5 rounded-md bg-teal-600 px-1.5 py-0.5 text-xs font-bold text-white">
                       {r.rating} <Star size={10} className="fill-white" />
                     </span>
-                    <span className="text-sm font-semibold text-slate-800">{r.title}</span>
+                    <span className="text-sm font-semibold text-slate-800">{r.title ?? ''}</span>
                   </div>
                   <p className="mt-2 text-sm leading-relaxed text-slate-600">{r.comment}</p>
                   <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-400">

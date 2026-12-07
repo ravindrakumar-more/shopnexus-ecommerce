@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{email/layout :: layout(~{::title}, ~{::section})}">
+<head><title>Welcome to ShopNexus</title></head>
+<body>
+<section>
+  <h2 style="margin:0 0 12px 0;">Welcome, <span th:text="${name}">there</span>!</h2>
+  <p style="line-height:1.6;">Your ShopNexus account is ready. Discover great deals across electronics, fashion, home and more
+     &mdash; with free delivery on orders above &#8377;499.</p>
+  <p style="margin:24px 0;"><a th:href="${appUrl}" style="background:#2563eb;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold;">Start shopping</a></p>
+</section>
+</body>
+</html>

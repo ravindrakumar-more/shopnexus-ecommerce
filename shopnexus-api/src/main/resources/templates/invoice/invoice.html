@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8" />
+  <title th:text="${inv.invoiceNumber}">Invoice</title>
+  <style>
+    @page { size: A4; margin: 18mm 16mm; }
+    body { font-family: Helvetica, Arial, sans-serif; font-size: 10pt; color: #1e293b; }
+    .brand { font-size: 20pt; font-weight: bold; color: #2563eb; }
+    .muted { color: #64748b; }
+    .right { text-align: right; }
+    table { width: 100%; border-collapse: collapse; }
+    .meta td { vertical-align: top; padding: 0; }
+    h1 { font-size: 14pt; margin: 0 0 4px 0; letter-spacing: 1px; }
+    .box { border: 1px solid #e2e8f0; padding: 10px 12px; }
+    .lines { margin-top: 18px; }
+    .lines th { background: #f1f5f9; text-align: left; padding: 7px 8px; font-size: 9pt; text-transform: uppercase; color: #475569; }
+    .lines td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; }
+    .totals { width: 45%; margin-left: 55%; margin-top: 12px; }
+    .totals td { padding: 4px 8px; }
+    .grand td { font-size: 12pt; font-weight: bold; border-top: 2px solid #1e293b; padding-top: 8px; }
+    .void { position: fixed; top: 300px; left: 60px; font-size: 90pt; color: #dc2626; opacity: 0.18;
+            transform: rotate(-30deg); font-weight: bold; }
+    .footer { margin-top: 36px; font-size: 8.5pt; }
+  </style>
+</head>
+<body>
+  <div class="void" th:if="${inv.status.name() == 'VOID'}">CANCELLED</div>
+
+  <table class="meta">
+    <tr>
+      <td>
+        <div class="brand" th:text="${seller.sellerName}">ShopNexus</div>
+        <div class="muted" th:text="${seller.sellerAddress}">Address</div>
+        <div class="muted" th:text="${seller.sellerEmail}">support@</div>
+      </td>
+      <td class="right">
+        <h1>INVOICE</h1>
+        <div><b th:text="${inv.invoiceNumber}">INV-0001</b></div>
+        <div class="muted">Issued <span th:text="${issuedAt}">date</span></div>
+        <div class="muted">Order <span th:text="${inv.orderNumber}">SN...</span></div>
+      </td>
+    </tr>
+  </table>
+
+  <table class="meta" style="margin-top: 18px;">
+    <tr>
+      <td style="width: 50%; padding-right: 8px;">
+        <div class="box">
+          <div class="muted">BILL TO</div>
+          <div><b th:text="${inv.billName}">Name</b></div>
+          <div th:text="${inv.billLine1}">line1</div>
+          <div th:if="${inv.billLine2 != null}" th:text="${inv.billLine2}">line2</div>
+          <div th:text="${inv.billCity + ', ' + inv.billState + ' - ' + inv.billPincode}">city</div>
+          <div th:text="${'Phone: ' + inv.billPhone}">phone</div>
+          <div th:if="${inv.customerEmail != null}" th:text="${inv.customerEmail}">email</div>
+        </div>
+      </td>
+      <td style="width: 50%; padding-left: 8px;">
+        <div class="box">
+          <div class="muted">PAYMENT</div>
+          <div th:text="${inv.paymentMethod == 'COD' ? 'Cash on delivery' : 'PayNexus (online)'}">method</div>
+          <div class="muted" th:if="${inv.paymentRef != null}" th:text="${'Ref: ' + inv.paymentRef}">ref</div>
+          <div th:if="${inv.status.name() == 'VOID'}" style="color:#dc2626; margin-top: 4px;">
+            Cancelled: <span th:text="${inv.voidReason}">reason</span>
+          </div>
+        </div>
+      </td>
+    </tr>
+  </table>
+
+  <table class="lines">
+    <thead>
+      <tr><th style="width: 6%;">#</th><th>Item</th><th class="right" style="width: 16%;">Unit price</th>
+          <th class="right" style="width: 8%;">Qty</th><th class="right" style="width: 18%;">Amount</th></tr>
+    </thead>
+    <tbody>
+      <tr th:each="l : ${inv.lines}">
+        <td th:text="${l.lineNo}">1</td>
+        <td th:text="${l.description}">Product</td>
+        <td class="right" th:text="${fmt.format(l.unitPrice)}">0</td>
+        <td class="right" th:text="${l.quantity}">1</td>
+        <td class="right" th:text="${fmt.format(l.lineTotal)}">0</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <table class="totals">
+    <tr><td>Items total</td><td class="right" th:text="${fmt.format(inv.itemsTotal)}">0</td></tr>
+    <tr><td>Delivery</td><td class="right" th:text="${inv.deliveryFee.signum() == 0 ? 'FREE' : fmt.format(inv.deliveryFee)}">0</td></tr>
+    <tr th:if="${inv.discount.signum() > 0}"><td>Discount</td><td class="right" th:text="${'- ' + fmt.format(inv.discount)}">0</td></tr>
+    <tr class="grand"><td>Total</td><td class="right" th:text="${fmt.format(inv.total)}">0</td></tr>
+  </table>
+
+  <div class="footer muted">
+    Thank you for shopping with <span th:text="${seller.sellerName}">ShopNexus</span>.
+    This is a computer-generated invoice and does not require a signature.
+  </div>
+</body>
+</html>

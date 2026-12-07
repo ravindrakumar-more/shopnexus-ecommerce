@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{email/layout :: layout(~{::title}, ~{::section})}">
+<head><title>Order confirmed</title></head>
+<body>
+<section>
+  <h2 style="margin:0 0 6px 0;">Thanks for your order, <span th:text="${name}">there</span>!</h2>
+  <p style="margin:0 0 18px 0;color:#64748b;">Order <b th:text="${order.orderNumber}">SN...</b> is confirmed and will arrive in 3&ndash;5 days.
+     Your invoice will follow in a separate e-mail.</p>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:14px;">
+    <tr th:each="l : ${order.lines}">
+      <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;" th:text="${l.title}">Product</td>
+      <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:center;color:#64748b;" th:text="${'x' + l.quantity}">x1</td>
+      <td style="padding:8px 0;border-bottom:1px solid #e2e8f0;text-align:right;" th:text="${money.format(l.lineTotal())}">0</td>
+    </tr>
+    <tr><td colspan="2" style="padding:6px 0;color:#64748b;">Delivery</td>
+        <td style="padding:6px 0;text-align:right;" th:text="${order.deliveryFee.signum() == 0 ? 'FREE' : money.format(order.deliveryFee)}">0</td></tr>
+    <tr><td colspan="2" style="padding:6px 0;font-weight:bold;">Total</td>
+        <td style="padding:6px 0;text-align:right;font-weight:bold;" th:text="${money.format(order.total)}">0</td></tr>
+  </table>
+  <p style="margin:18px 0 4px 0;color:#64748b;font-size:13px;">Delivering to</p>
+  <p style="margin:0;font-size:14px;line-height:1.5;">
+    <span th:text="${order.shippingAddress.fullName}">name</span><br/>
+    <span th:text="${order.shippingAddress.line1}">line1</span><br/>
+    <span th:text="${order.shippingAddress.city + ', ' + order.shippingAddress.state + ' ' + order.shippingAddress.pincode}">city</span>
+  </p>
+  <p style="margin:24px 0;"><a th:href="${appUrl + '/orders/' + order.orderNumber}" style="background:#2563eb;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold;">Track your order</a></p>
+</section>
+</body>
+</html>

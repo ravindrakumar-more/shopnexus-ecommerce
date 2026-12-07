@@ -1,0 +1,5 @@
+# Local login without Auth0: POST /api/dev/token mints HS256 tokens. NEVER enable in production.
+shopnexus:
+  identity:
+    dev-jwt-secret: ${DEV_JWT_SECRET:local-dev-secret-change-me-at-least-32-chars}
+    admin-emails: ${ADMIN_EMAILS:admin@shopnexus.app}

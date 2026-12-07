@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { SlidersHorizontal, X } from 'lucide-react';
 import { productsApi } from '@/services/api';
-import { DUMMY_CATALOG } from '@/services/dummyCatalog';
+import { useApp } from '@/state/AppContext';
 import type { Product, ProductQuery } from '@/types';
 import { ProductCard, ProductCardSkeleton } from '@/components/ProductCard';
 
@@ -22,6 +22,7 @@ export default function ListingPage() {
   const minRating = params.get('rating') ? Number(params.get('rating')) : undefined;
   const maxPrice = params.get('maxPrice') ? Number(params.get('maxPrice')) : undefined;
 
+  const { categoryLabel } = useApp();
   const [items, setItems] = useState<Product[] | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
@@ -36,14 +37,14 @@ export default function ListingPage() {
   useEffect(() => {
     let alive = true;
     setItems(null);
-    productsApi.list(query).then((r) => alive && setItems(r.items));
+    productsApi.list(query).then((r) => alive && setItems(r.items)).catch(() => alive && setItems([]));
     return () => { alive = false; };
   }, [query]);
 
   const title = searchQ
     ? `Results for "${searchQ}"`
     : category
-      ? DUMMY_CATALOG.categoryLabel(category)
+      ? categoryLabel(category)
       : 'All products';
 
   const setParam = (key: string, value?: string) => {

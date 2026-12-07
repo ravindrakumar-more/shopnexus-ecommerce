@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{email/layout :: layout(~{::title}, ~{::section})}">
+<head><title>Order update</title></head>
+<body>
+<section>
+  <h2 style="margin:0 0 12px 0;" th:text="${headline}">Your order has shipped</h2>
+  <p style="line-height:1.6;">Hi <span th:text="${name}">there</span>, <span th:text="${message}">update</span></p>
+  <p th:if="${note != null and !note.isEmpty()}" style="background:#f8fafc;border-left:4px solid #2563eb;padding:10px 14px;color:#475569;" th:text="${note}">note</p>
+  <p style="margin:24px 0;"><a th:href="${appUrl + '/orders/' + orderNumber}" style="background:#2563eb;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold;">View order</a></p>
+</section>
+</body>
+</html>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Package, Truck, CheckCircle2, ChevronRight } from 'lucide-react';
-import { orderService } from '@/services/store';
+import { Package, Truck, CheckCircle2, ChevronRight, XCircle } from 'lucide-react';
+import { ordersApi, STATUS_LABEL } from '@/services/api';
 import { useApp } from '@/state/AppContext';
 import type { Order, OrderStatus } from '@/types';
 
@@ -13,13 +13,13 @@ const STEPS: { id: OrderStatus; label: string }[] = [
 ];
 
 export default function OrdersPage() {
-  const { user } = useApp();
+  const { user, notify } = useApp();
   const navigate = useNavigate();
   const [orders, setOrders] = useState<Order[] | null>(null);
 
   useEffect(() => {
-    if (user) setOrders(orderService.list(user.id));
-  }, [user]);
+    if (user) ordersApi.list().then((p) => setOrders(p.items)).catch((e) => { notify(e.message, 'error'); setOrders([]); });
+  }, [user, notify]);
 
   if (!user) {
     return (
@@ -51,14 +51,20 @@ export default function OrdersPage() {
                 <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-3">
                   <span className="text-sm font-bold text-slate-800">{o.id}</span>
                   <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-teal-700">
-                    {o.gateway === 'cod' ? 'COD' : o.gateway}
+                    {o.gateway === 'cod' ? 'COD' : 'PayNexus'}
                   </span>
+                  <StatusPill status={o.status} />
                   <span className="ml-auto text-xs text-slate-500">
                     Placed {new Date(o.placedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                   </span>
                 </div>
 
                 {/* tracker */}
+                {stepIdx < 0 ? (
+                  <div className="mx-5 mt-5 flex items-center gap-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+                    <XCircle size={14} /> {STATUS_LABEL[o.status]}
+                  </div>
+                ) : (
                 <div className="px-5 pt-5">
                   <div className="flex items-center">
                     {STEPS.map((s, i) => (
@@ -74,11 +80,12 @@ export default function OrdersPage() {
                     ))}
                   </div>
                 </div>
+                )}
 
                 <div className="flex flex-wrap items-center gap-3 p-5">
                   <div className="flex -space-x-3">
                     {o.items.slice(0, 3).map((it) => (
-                      <img key={it.productId} src={it.image} alt={it.title} className="h-12 w-12 rounded-lg border-2 border-white object-cover shadow-sm" />
+                      <img key={it.productId} src={it.image ?? ''} alt={it.title} className="h-12 w-12 rounded-lg border-2 border-white object-cover shadow-sm" />
                     ))}
                   </div>
                   <div className="min-w-0 flex-1">
@@ -98,4 +105,13 @@ export default function OrdersPage() {
       )}
     </div>
   );
+}
+
+export function StatusPill({ status }: { status: Order['status'] }) {
+  const tone =
+    status === 'cancelled' || status === 'payment_failed' ? 'bg-rose-50 text-rose-700'
+      : status === 'pending_payment' ? 'bg-amber-50 text-amber-700'
+        : status === 'delivered' ? 'bg-teal-600 text-white'
+          : 'bg-brand-50 text-brand-700';
+  return <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${tone}`}>{STATUS_LABEL[status]}</span>;
 }

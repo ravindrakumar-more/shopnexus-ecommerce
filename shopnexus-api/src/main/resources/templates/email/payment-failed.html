@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{email/layout :: layout(~{::title}, ~{::section})}">
+<head><title>Payment failed</title></head>
+<body>
+<section>
+  <h2 style="margin:0 0 12px 0;color:#dc2626;">Payment unsuccessful</h2>
+  <p style="line-height:1.6;">Hi <span th:text="${name}">there</span>, we couldn't complete the payment for order
+     <b th:text="${orderNumber}">SN</b>. No money was taken and the items were returned to stock.</p>
+  <p style="color:#64748b;">Reason: <span th:text="${reason}">declined</span></p>
+  <p style="margin:24px 0;"><a th:href="${appUrl + '/cart'}" style="background:#2563eb;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold;">Try again</a></p>
+</section>
+</body>
+</html>

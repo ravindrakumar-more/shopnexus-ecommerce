@@ -34,7 +34,6 @@ export function Rating({ value, count, showCount = true }: { value: number; coun
 }
 
 export function ProductCard({ product }: { product: Product }) {
-  const off = Math.round(((product.mrp - product.price) / product.mrp) * 100);
   return (
     <Link
       to={`/product/${product.id}`}
@@ -54,7 +53,7 @@ export function ProductCard({ product }: { product: Product }) {
         )}
         {product.stock < 12 && (
           <span className="absolute bottom-2 left-2 rounded-md bg-rose-600/90 px-2 py-0.5 text-[10px] font-bold text-white">
-            Only {product.stock} left
+            {product.stock <= 0 ? 'Out of stock' : `Only ${product.stock} left`}
           </span>
         )}
       </div>

@@ -1,14 +1,13 @@
 import { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { Search, ShoppingCart, Heart, ChevronDown, LogOut, Package, UserCircle2, BadgeCheck, Zap } from 'lucide-react';
+import { Search, ShoppingCart, Heart, ChevronDown, LogOut, Package, UserCircle2, BadgeCheck, Zap, LayoutDashboard } from 'lucide-react';
 import { useApp } from '@/state/AppContext';
 import { appConfig } from '@/config/appConfig';
-import { CATEGORIES } from '@/data/categories';
 
 const strip = (s: string) => s.toLowerCase().replace(/\s+/g, '-');
 
 export function Header() {
-  const { user, signOut, cartCount } = useApp();
+  const { user, signOut, cartCount, categories: CATEGORIES, isAdmin } = useApp();
   const navigate = useNavigate();
   const location = useLocation();
   const params = new URLSearchParams(location.search);
@@ -21,7 +20,7 @@ export function Header() {
     navigate(q.trim() ? `/search?q=${encodeURIComponent(q.trim())}` : '/search');
   };
 
-  const initials = user ? user.name.split(' ').map((w) => w[0]).slice(0, 2).join('').toUpperCase() : '';
+  const initials = user?.initials ?? '';
 
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200">
@@ -67,6 +66,7 @@ export function Header() {
                     <p className="truncate text-sm font-semibold text-slate-900">{user.name}</p>
                     <p className="truncate text-xs text-slate-500">{user.email}</p>
                   </div>
+                  {isAdmin && <MenuLink icon={<LayoutDashboard size={16} />} label="Admin console" to="/admin" onGo={() => setMenuOpen(false)} />}
                   <MenuLink icon={<Package size={16} />} label="My Orders" to="/orders" onGo={() => setMenuOpen(false)} />
                   <MenuLink icon={<ShoppingCart size={16} />} label="My Cart" to="/cart" onGo={() => setMenuOpen(false)} />
                   <button onClick={() => { signOut(); setMenuOpen(false); navigate('/'); }} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50">
@@ -109,7 +109,7 @@ export function Header() {
             </Link>
           ))}
           <span className="ml-auto hidden items-center gap-1 rounded-full bg-teal-50 px-3 py-1 text-xs font-semibold text-teal-700 md:flex">
-            <Heart size={12} className="text-teal-600" /> {appConfig.flags.dummyData ? 'Demo data' : 'Live API'}
+            <Heart size={12} className="text-teal-600" /> Free delivery above ₹{appConfig.commerce.freeDeliveryThreshold}
           </span>
         </div>
         {catOpen && (
@@ -137,6 +137,7 @@ function MenuLink({ icon, label, to, onGo }: { icon: React.ReactNode; label: str
 }
 
 export function Footer() {
+  const { categories: CATEGORIES } = useApp();
   return (
     <footer className="mt-12 border-t border-slate-200 bg-white">
       <div className="mx-auto grid max-w-7xl gap-8 px-5 py-10 sm:grid-cols-2 lg:grid-cols-4">
@@ -147,7 +148,7 @@ export function Footer() {
             </span>
             <span className="text-base font-extrabold">shop<span className="text-brand-500">nexus</span></span>
           </div>
-          <p className="mt-3 text-sm leading-relaxed text-slate-500">{appConfig.tagline}. A modern e-commerce experience with thousands of products across 8 categories.</p>
+          <p className="mt-3 text-sm leading-relaxed text-slate-500">{appConfig.tagline}. A modern e-commerce experience across {CATEGORIES.length || 'many'} categories.</p>
         </div>
         <FooterCol title="Shop" links={CATEGORIES.slice(0, 4).map((c) => ({ label: c.label, to: `/category/${c.id}` }))} />
         <FooterCol title="More" links={CATEGORIES.slice(4).map((c) => ({ label: c.label, to: `/category/${c.id}` }))} />
@@ -156,12 +157,12 @@ export function Footer() {
           <ul className="mt-3 space-y-2 text-sm text-slate-500">
             <li><Link to="/orders" className="hover:text-brand-600">Track orders</Link></li>
             <li><Link to="/checkout" className="hover:text-brand-600">Cart & checkout</Link></li>
-            <li><span>Payments: Stripe / Razorpay (mock)</span></li>
+            <li><span>Secure payments by PayNexus</span></li>
           </ul>
         </div>
       </div>
       <div className="border-t border-slate-100 py-4 text-center text-xs text-slate-400">
-        © {new Date().getFullYear()} {appConfig.appName}. Demo storefront — {appConfig.flags.dummyData ? 'running on dummy data' : 'running on live API'}.
+        © {new Date().getFullYear()} {appConfig.appName}. All rights reserved.
       </div>
     </footer>
   );

@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" th:replace="~{email/layout :: layout(~{::title}, ~{::section})}">
+<head><title>Your invoice</title></head>
+<body>
+<section>
+  <h2 style="margin:0 0 12px 0;">Your invoice <span th:text="${invoiceNumber}">INV</span></h2>
+  <p style="line-height:1.6;">Hi <span th:text="${name}">there</span>, payment for order <b th:text="${orderNumber}">SN</b> is complete.
+     Your invoice for <b th:text="${amount}">0</b> is attached as a PDF.</p>
+  <p style="margin:24px 0;"><a th:href="${appUrl + '/orders/' + orderNumber}" style="background:#2563eb;color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;font-weight:bold;">View order</a></p>
+</section>
+</body>
+</html>

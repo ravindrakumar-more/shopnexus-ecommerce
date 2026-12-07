@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!-- Shared e-mail shell: table layout + inline styles for broad mail-client support -->
+<html xmlns:th="http://www.thymeleaf.org" th:fragment="layout(title, content)">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title th:replace="${title}">ShopNexus</title>
+</head>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:Helvetica,Arial,sans-serif;color:#1e293b;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f5f9;padding:24px 0;">
+    <tr><td align="center">
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden;">
+        <tr><td style="background:#2563eb;padding:20px 28px;">
+          <span style="color:#ffffff;font-size:22px;font-weight:bold;">ShopNexus</span>
+          <span style="color:#bfdbfe;font-size:13px;margin-left:8px;">Shop smarter, every day</span>
+        </td></tr>
+        <tr><td style="padding:28px;" th:insert="${content}">content</td></tr>
+        <tr><td style="background:#f8fafc;padding:18px 28px;font-size:12px;color:#64748b;">
+          You are receiving this e-mail because of activity on your ShopNexus account.<br/>
+          Need help? Reply to this mail or visit <a th:href="${appUrl}" style="color:#2563eb;" th:text="${appUrl}">shopnexus</a>.
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>

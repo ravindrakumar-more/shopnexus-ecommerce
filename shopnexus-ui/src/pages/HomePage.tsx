@@ -4,16 +4,17 @@ import { ChevronRight, ShieldCheck, Truck, RefreshCcw, BadgePercent } from 'luci
 import { productsApi } from '@/services/api';
 import type { Product } from '@/types';
 import { ProductCard, ProductCardSkeleton } from '@/components/ProductCard';
-import { CATEGORIES } from '@/data/categories';
+import { useApp } from '@/state/AppContext';
 
 export default function HomePage() {
+  const { categories: CATEGORIES } = useApp();
   const [deals, setDeals] = useState<Product[] | null>(null);
   const [topRated, setTopRated] = useState<Product[] | null>(null);
 
   useEffect(() => {
     let alive = true;
-    productsApi.list({ sort: 'discount' }).then((r) => alive && setDeals(r.items.slice(0, 5)));
-    productsApi.list({ sort: 'rating' }).then((r) => alive && setTopRated(r.items.slice(0, 5)));
+    productsApi.list({ sort: 'discount', size: 5 }).then((r) => alive && setDeals(r.items)).catch(() => alive && setDeals([]));
+    productsApi.list({ sort: 'rating', size: 5 }).then((r) => alive && setTopRated(r.items)).catch(() => alive && setTopRated([]));
     return () => { alive = false; };
   }, []);
 

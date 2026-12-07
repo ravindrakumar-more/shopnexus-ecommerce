@@ -1,35 +1,40 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CheckCircle2, CreditCard, Lock, MapPin, ShoppingBag, BadgeCheck } from 'lucide-react';
-import { productsApi } from '@/services/api';
+import { CheckCircle2, CreditCard, Lock, MapPin, ShoppingBag, BadgeCheck, XCircle, ShieldCheck } from 'lucide-react';
+import { ordersApi, paymentsApi, productsApi } from '@/services/api';
+import type { CheckoutResponse } from '@/services/api';
 import { useApp } from '@/state/AppContext';
-import { createPaymentToken, placeOrder } from '@/services/store';
 import { appConfig } from '@/config/appConfig';
 import type { Address, Product } from '@/types';
 
-const GATEWAYS = [
-  { id: 'razorpay', label: 'Razorpay', hint: 'UPI, cards, netbanking, wallets', tint: 'bg-sky-50 border-sky-200 text-sky-700' },
-  { id: 'stripe', label: 'Stripe', hint: 'Cards, Apple Pay, Google Pay', tint: 'bg-indigo-50 border-indigo-200 text-indigo-700' },
-  { id: 'cod', label: 'Cash on delivery', hint: 'Pay when it arrives', tint: 'bg-teal-50 border-teal-200 text-teal-700' },
-] as const;
+type Method = 'PAYNEXUS' | 'COD';
 
-type GatewayId = (typeof GATEWAYS)[number]['id'];
+const GATEWAYS: { id: Method; label: string; hint: string; tint: string }[] = [
+  { id: 'PAYNEXUS', label: 'PayNexus', hint: 'UPI, cards, netbanking, wallets', tint: 'bg-sky-50 border-sky-200 text-sky-700' },
+  { id: 'COD', label: 'Cash on delivery', hint: 'Pay when it arrives', tint: 'bg-teal-50 border-teal-200 text-teal-700' },
+];
 
 export default function CheckoutPage() {
-  const { cart, cartCount, user, clearCart, notify } = useApp();
+  const { cart, cartCount, user, reloadCart, notify } = useApp();
   const navigate = useNavigate();
   const [products, setProducts] = useState<Map<string, Product>>(new Map());
-  const [gateway, setGateway] = useState<GatewayId>(appConfig.payments.defaultGateway);
+  const [gateway, setGateway] = useState<Method>(appConfig.payments.defaultMethod);
+  const [sheet, setSheet] = useState<CheckoutResponse | null>(null);
   const [placing, setPlacing] = useState(false);
-  const [done, setDone] = useState<{ id: string; gateway: string; paymentId: string } | null>(null);
+  const [done, setDone] = useState<{ id: string; gateway: string; paymentId: string | null } | null>(null);
   const [address, setAddress] = useState<Address>(() => ({
     fullName: user?.name ?? '',
     phone: '',
     line1: '',
+    line2: '',
     city: '',
     state: '',
     pincode: '',
   }));
+
+  useEffect(() => {
+    if (user && !address.fullName) setAddress((a) => ({ ...a, fullName: user.name }));
+  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let alive = true;
@@ -53,16 +58,42 @@ export default function CheckoutPage() {
   const addressValid = address.fullName.trim() && /^\d{10}$/.test(address.phone.replace(/\D/g, '').slice(-10)) &&
     address.line1.trim() && address.city.trim() && address.state.trim() && /^\d{6}$/.test(address.pincode);
 
+  const finish = (r: CheckoutResponse) => {
+    setDone({ id: r.order.id, gateway: r.order.gateway, paymentId: r.payment.paymentId });
+    reloadCart();
+    notify('Order placed successfully!');
+  };
+
+  /** Step 1: the server prices the cart, reserves stock and opens a payment. */
   const pay = async () => {
     if (!user || !addressValid) return;
     setPlacing(true);
     try {
-      const token = createPaymentToken(total, gateway);
-      const order = await placeOrder({ userId: user.id, cart, address, gateway, discount: 0 });
-      void token;
-      clearCart();
-      setDone({ id: order.id, gateway: order.gateway, paymentId: order.paymentId });
-      notify('Order placed successfully!');
+      const res = await ordersApi.checkout({ ...address, phone: address.phone.replace(/\D/g, '').slice(-10) }, gateway);
+      if (res.payment.method === 'COD') finish(res);
+      else if (res.payment.checkoutUrl && !res.payment.simulated) window.location.assign(res.payment.checkoutUrl);
+      else setSheet(res);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Could not place the order', 'error');
+    } finally {
+      setPlacing(false);
+    }
+  };
+
+  /** Step 2 (PayNexus): shopper approves/declines; the server re-checks the outcome with the gateway. */
+  const completePayment = async (approve: boolean) => {
+    if (!sheet) return;
+    setPlacing(true);
+    try {
+      const status = await paymentsApi.confirm(sheet.payment.paymentId, approve);
+      if (status.status === 'SUCCEEDED') {
+        setSheet(null);
+        finish(sheet);
+      } else {
+        setSheet(null);
+        notify(status.failureReason ?? 'Payment failed — your items are still in the cart', 'error');
+        reloadCart();
+      }
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Payment failed', 'error');
     } finally {
@@ -79,13 +110,13 @@ export default function CheckoutPage() {
         </span>
         <h1 className="mt-5 text-2xl font-extrabold text-slate-900">Order confirmed!</h1>
         <p className="mt-2 text-sm text-slate-500">
-          Paid via {done.gateway === 'cod' ? 'Cash on Delivery' : done.gateway} · Payment ID <span className="font-mono text-xs">{done.paymentId}</span>
+          {done.gateway === 'cod' ? 'Pay on delivery' : 'Paid via PayNexus'} · Payment ID <span className="font-mono text-xs">{done.paymentId}</span>
         </p>
         <div className="card mt-6 p-5 text-left">
           <p className="text-sm font-bold text-slate-800">Order {done.id}</p>
           <p className="mt-1 text-sm text-slate-500">Arriving in 3–5 days. Track it anytime from My Orders.</p>
           <div className="mt-4 flex items-center gap-2 rounded-lg bg-brand-50 p-3 text-xs text-brand-700">
-            <BadgeCheck size={15} /> A confirmation has been sent to {user?.email}
+            <BadgeCheck size={15} /> A confirmation and your PDF invoice are on their way to {user?.email ?? 'your e-mail'}
           </div>
         </div>
         <div className="mt-6 flex justify-center gap-3">
@@ -130,6 +161,9 @@ export default function CheckoutPage() {
               <div className="sm:col-span-2">
                 <Field label="Address (house no, street, area)" value={address.line1} onChange={(v) => setAddress({ ...address, line1: v })} />
               </div>
+              <div className="sm:col-span-2">
+                <Field label="Landmark (optional)" value={address.line2 ?? ''} onChange={(v) => setAddress({ ...address, line2: v })} />
+              </div>
               <Field label="City" value={address.city} onChange={(v) => setAddress({ ...address, city: v })} />
               <div className="grid grid-cols-2 gap-3">
                 <Field label="State" value={address.state} onChange={(v) => setAddress({ ...address, state: v })} />
@@ -142,9 +176,9 @@ export default function CheckoutPage() {
           <div className="card p-5">
             <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900">
               <CreditCard size={15} className="text-accent-500" /> Payment method
-              <span className="ml-auto rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-teal-700">Sandbox / Mock</span>
+              <span className="ml-auto rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-teal-700">Secured by PayNexus</span>
             </h2>
-            <div className="mt-4 grid gap-2.5 sm:grid-cols-3">
+            <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
               {GATEWAYS.map((g) => (
                 <button
                   key={g.id}
@@ -159,7 +193,7 @@ export default function CheckoutPage() {
               ))}
             </div>
             <p className="mt-3 flex items-center gap-1.5 text-[11px] text-slate-400">
-              <Lock size={11} /> Simulated 256-bit secure payment. No real money moves — gateway keys are config-driven.
+              <Lock size={11} /> Prices and totals are calculated by our servers. Card details are handled only by PayNexus.
             </p>
           </div>
         </div>
@@ -188,15 +222,42 @@ export default function CheckoutPage() {
             {placing ? (
               <span className="flex items-center gap-2">
                 <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-                Processing payment…
+                Placing order…
               </span>
             ) : (
-              <>Pay ₹{total.toLocaleString('en-IN')} securely</>
+              <>{gateway === 'COD' ? `Place order · ₹${total.toLocaleString('en-IN')}` : `Pay ₹${total.toLocaleString('en-IN')} securely`}</>
             )}
           </button>
           {!addressValid && <p className="mt-2 text-center text-[11px] text-rose-500">Complete the delivery address to continue</p>}
         </div>
       </div>
+
+      {sheet && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-4 sm:items-center animate-fadeIn">
+          <div className="w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-lift">
+            <div className="flex items-center gap-2 bg-gradient-to-r from-sky-600 to-brand-600 px-5 py-4 text-white">
+              <ShieldCheck size={18} />
+              <span className="font-bold">PayNexus</span>
+              {sheet.payment.simulated && <span className="ml-auto rounded bg-white/20 px-2 py-0.5 text-[10px] font-bold uppercase">Sandbox</span>}
+            </div>
+            <div className="p-5">
+              <p className="text-xs text-slate-500">Paying ShopNexus for order</p>
+              <p className="font-mono text-sm font-bold text-slate-800">{sheet.order.id}</p>
+              <p className="mt-3 text-3xl font-extrabold text-slate-900">₹{sheet.order.total.toLocaleString('en-IN')}</p>
+              <p className="mt-1 font-mono text-[11px] text-slate-400">{sheet.payment.gatewayReference}</p>
+              <div className="mt-5 grid gap-2">
+                <button onClick={() => completePayment(true)} disabled={placing} className="btn-accent w-full !py-3">
+                  {placing ? 'Verifying with PayNexus…' : <><CheckCircle2 size={16} /> Approve payment</>}
+                </button>
+                <button onClick={() => completePayment(false)} disabled={placing} className="btn-outline w-full !py-2.5 !text-rose-600">
+                  <XCircle size={16} /> Decline (simulate failure)
+                </button>
+              </div>
+              <p className="mt-3 text-center text-[11px] text-slate-400">Your stock is reserved for 30 minutes.</p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
