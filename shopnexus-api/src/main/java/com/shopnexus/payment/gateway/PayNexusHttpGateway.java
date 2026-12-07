@@ -1,18 +1,20 @@
 package com.shopnexus.payment.gateway;
 
+import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.http.HttpStatusCode;
-import org.springframework.http.MediaType;
 import org.springframework.boot.http.client.ClientHttpRequestFactoryBuilder;
 import org.springframework.boot.http.client.HttpClientSettings;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 /**
- * PayNexus REST adapter. Endpoint paths and JSON field names are isolated here, so aligning with the official
- * PayNexus API reference only touches this class.
+ * Adapter for the PayNexus Payment Gateway API ({@code /gateway/v1}), authenticated with
+ * {@code X-API-KEY} / {@code X-API-SECRET}. Contract: PayNexus docs/api/PAYMENT_GATEWAY_API.md.
  */
 @Component
 @ConditionalOnProperty(name = "shopnexus.payment.paynexus.mode", havingValue = "live")
@@ -21,68 +23,97 @@ class PayNexusHttpGateway implements PayNexusGateway {
     private final RestClient http;
 
     PayNexusHttpGateway(RestClient.Builder builder, PayNexusProperties props) {
-        if (props.apiKey() == null || props.apiKey().isBlank()) {
-            throw new IllegalStateException("PAYNEXUS_API_KEY is required when shopnexus.payment.paynexus.mode=live");
+        if (isBlank(props.apiKey()) || isBlank(props.apiSecret()) || isBlank(props.webhookSecret())) {
+            throw new IllegalStateException(
+                    "PAYNEXUS_API_KEY, PAYNEXUS_API_SECRET and PAYNEXUS_WEBHOOK_SECRET are required when PAYNEXUS_MODE=live");
         }
         var settings = HttpClientSettings.defaults().withTimeouts(props.timeout(), props.timeout());
         this.http = builder.baseUrl(props.baseUrl())
                 .requestFactory(ClientHttpRequestFactoryBuilder.detect().build(settings))
-                .defaultHeader("Authorization", "Bearer " + props.apiKey())
+                .defaultHeader("X-API-KEY", props.apiKey())
+                .defaultHeader("X-API-SECRET", props.apiSecret())
+                .defaultStatusHandler(HttpStatusCode::isError, (rq, rs) -> {
+                    throw new PayNexusException(rs.getStatusCode().value(), new String(rs.getBody().readAllBytes()));
+                })
                 .build();
     }
 
-    record IntentResponse(String id, String status, String client_secret, String checkout_url, String failure_reason) {
-        Intent toIntent() {
-            return new Intent(id, map(status), client_secret, checkout_url, failure_reason);
-        }
-
-        private static Status map(String s) {
-            if (s == null) return Status.PROCESSING;
-            return switch (s.toLowerCase()) {
-                case "succeeded", "captured", "paid" -> Status.SUCCEEDED;
-                case "failed", "declined" -> Status.FAILED;
-                case "cancelled", "canceled", "expired" -> Status.CANCELLED;
-                case "requires_action", "created", "requires_payment_method" -> Status.REQUIRES_ACTION;
-                default -> Status.PROCESSING;
-            };
+    /** PayNexus error body: {@code {status, error, code, message, timestamp}}. */
+    public static class PayNexusException extends RuntimeException {
+        PayNexusException(int status, String body) {
+            super("PayNexus responded HTTP " + status + ": " + body);
         }
     }
 
+    record SessionResponse(String id, String checkoutUrl, String status, BigDecimal amount, String orderId,
+            String paymentId) {
+    }
+
+    record PaymentResponse(String paymentId, String sessionId, String orderId, BigDecimal amount, String status,
+            String failureReason) {
+    }
+
     @Override
-    public Intent createIntent(CreateIntent req) {
-        var body = Map.of(
-                "amount", req.amountMinor(),
-                "currency", req.currency(),
-                "reference", req.reference(),
-                "customer", Map.of("email", req.customerEmail() == null ? "" : req.customerEmail()),
-                "return_url", req.returnUrl() == null ? "" : req.returnUrl());
-        var res = http.post().uri("/v1/payment_intents")
+    public Session createSession(CreateSession req) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("amount", req.amount());
+        body.put("currency", req.currency());
+        body.put("orderId", req.orderId());
+        body.put("description", req.description());
+        if (req.customerEmail() != null) body.put("customerEmail", req.customerEmail());
+        if (!isBlank(req.callbackUrl())) body.put("callbackUrl", req.callbackUrl());
+        var res = http.post().uri("/checkout/sessions")
                 .header("Idempotency-Key", req.idempotencyKey())
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(body)
                 .retrieve()
-                .onStatus(HttpStatusCode::isError, (rq, rs) -> {
-                    throw new IllegalStateException("PayNexus rejected the payment intent: HTTP " + rs.getStatusCode());
-                })
-                .body(IntentResponse.class);
-        return res.toIntent();
+                .body(SessionResponse.class);
+        return new Session(res.id(), Status.PENDING, res.checkoutUrl(), null, null, null);
     }
 
     @Override
-    public Intent retrieveIntent(String intentId) {
-        return http.get().uri("/v1/payment_intents/{id}", intentId).retrieve().body(IntentResponse.class).toIntent();
+    public Session retrieveSession(String sessionId) {
+        var s = http.get().uri("/checkout/sessions/{id}", sessionId).retrieve().body(SessionResponse.class);
+        return switch (s.status()) {
+            case "COMPLETED" -> fromPayment(s);
+            case "CANCELLED" -> new Session(s.id(), Status.CANCELLED, s.checkoutUrl(), null, null, "Cancelled by customer");
+            case "EXPIRED" -> new Session(s.id(), Status.EXPIRED, s.checkoutUrl(), null, null, "Checkout session expired");
+            default -> latestAttempt(s);
+        };
+    }
+
+    /** COMPLETED session → confirm the payment itself server-to-server before fulfilment. */
+    private Session fromPayment(SessionResponse s) {
+        var p = http.get().uri("/payments/{id}", s.paymentId()).retrieve().body(PaymentResponse.class);
+        boolean ok = "SUCCESS".equals(p.status()) || p.status().endsWith("REFUNDED");
+        return new Session(s.id(), ok ? Status.SUCCEEDED : Status.FAILED, s.checkoutUrl(), p.paymentId(), p.amount(),
+                p.failureReason());
+    }
+
+    /** Still CREATED: the customer may have had a declined attempt; surface it if the session was abandoned. */
+    private Session latestAttempt(SessionResponse s) {
+        return new Session(s.id(), Status.PENDING, s.checkoutUrl(), null, null, null);
     }
 
     @Override
-    public void refund(String intentId, long amountMinor, String reason) {
-        http.post().uri("/v1/refunds").contentType(MediaType.APPLICATION_JSON)
-                .header("Idempotency-Key", "refund-" + intentId)
-                .body(Map.of("payment_intent", intentId, "amount", amountMinor, "reason", reason))
-                .retrieve().toBodilessEntity();
+    public void refund(String paymentId, BigDecimal amount, String reason) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        if (amount != null) body.put("amount", amount);
+        body.put("reason", reason == null ? "Order cancelled" : reason);
+        http.post().uri("/payments/{id}/refunds", paymentId)
+                .header("Idempotency-Key", "refund-" + paymentId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .toBodilessEntity();
     }
 
     @Override
     public boolean isSimulator() {
         return false;
+    }
+
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
     }
 }

@@ -12,6 +12,11 @@ public record OrderDto(String id, Long userId, String customerEmail, List<Item> 
         String paymentId, String status, Instant placedAt, Address address, List<History> history,
         boolean cancellable) {
 
+    public OrderDto withPaymentId(String paymentId) {
+        return new OrderDto(id, userId, customerEmail, items, itemsTotal, deliveryFee, discount, total, currency,
+                gateway, paymentId, status, placedAt, address, history, cancellable);
+    }
+
     public record Item(String productId, String title, BigDecimal price, int qty, String image) {
     }
 

@@ -66,14 +66,14 @@ public class UserService implements IdentityApi {
         }
         var address = new Address(load(userId));
         boolean first = addresses.countByUserId(userId) == 0;
-        apply(address, req, userId, first || req.makeDefault());
+        apply(address, req, userId, first || req.isMakeDefault());
         return AddressDto.from(addresses.save(address));
     }
 
     @Transactional
     public AddressDto updateAddress(Long userId, Long addressId, AddressRequest req) {
         var address = addresses.findByIdAndUserId(addressId, userId).orElseThrow(() -> new NotFoundException("Address", addressId));
-        apply(address, req, userId, req.makeDefault() || address.isDefaultAddress());
+        apply(address, req, userId, req.isMakeDefault() || address.isDefaultAddress());
         return AddressDto.from(address);
     }
 

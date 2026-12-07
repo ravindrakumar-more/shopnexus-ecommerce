@@ -43,9 +43,10 @@ public class CheckoutService {
     private final CommerceProperties props;
     private final OrderRepository orders;
     private final TransactionTemplate tx;
+    private final OrderMetrics metrics;
 
     CheckoutService(CartApi cart, CatalogApi catalog, InventoryApi inventory, PaymentApi payments, PricingPolicy pricing,
-            CommerceProperties props, OrderRepository orders, TransactionTemplate tx) {
+            CommerceProperties props, OrderRepository orders, TransactionTemplate tx, OrderMetrics metrics) {
         this.cart = cart;
         this.catalog = catalog;
         this.inventory = inventory;
@@ -54,31 +55,36 @@ public class CheckoutService {
         this.props = props;
         this.orders = orders;
         this.tx = tx;
+        this.metrics = metrics;
+    }
+
+    private record Created(Long id, String orderNumber, java.math.BigDecimal total, String currency,
+            com.shopnexus.payment.PaymentMethod method, OrderDto dto) {
     }
 
     public CheckoutResponse checkout(AuthenticatedUser user, CheckoutRequest req) {
-        var order = tx.execute(status -> createOrder(user, req));
+        var order = tx.execute(status -> {
+            var o = createOrder(user, req);
+            return new Created(o.getId(), o.getOrderNumber(), o.getTotal(), o.getCurrency(), o.getPaymentMethod(),
+                    OrderDto.from(o, true));
+        });
 
         PaymentApi.PaymentSession session;
         try {
-            session = payments.initiate(new PaymentApi.PaymentRequest(order.getId(), order.getOrderNumber(), user.id(),
-                    order.getTotal(), order.getCurrency(), order.getPaymentMethod(), user.email(), user.name()));
+            session = payments.initiate(new PaymentApi.PaymentRequest(order.id(), order.orderNumber(), user.id(),
+                    order.total(), order.currency(), order.method(), user.email(), user.name()));
         } catch (RuntimeException e) {
-            log.error("Could not start payment for order {}", order.getOrderNumber(), e);
+            log.error("Could not start payment for order {}", order.orderNumber(), e);
             tx.executeWithoutResult(status -> {
-                var o = orders.findById(order.getId()).orElseThrow();
+                var o = orders.findById(order.id()).orElseThrow();
                 o.transitionTo(OrderStatus.PAYMENT_FAILED, "Payment could not be started", "system");
                 inventory.release(o.getId());
             });
             throw new BusinessRuleException("payment-unavailable", "Payment service is unavailable, please try again");
         }
-
-        var saved = tx.execute(status -> {
-            var o = orders.findByOrderNumber(order.getOrderNumber()).orElseThrow();
-            o.attachPayment(session.paymentId());
-            return OrderDto.from(o, true);
-        });
-        return new CheckoutResponse(saved, session);
+        // The order is NOT written again here: the payment outcome (PaymentCompleted / PaymentFailed) may already be
+        // confirming it asynchronously — e.g. COD completes immediately. The listener records the payment reference.
+        return new CheckoutResponse(order.dto().withPaymentId(session.paymentId()), session);
     }
 
     private Order createOrder(AuthenticatedUser user, CheckoutRequest req) {
@@ -107,6 +113,7 @@ public class CheckoutService {
 
         var saved = orders.saveAndFlush(order);
         inventory.reserve(saved.getId(), quantities); // throws InsufficientStockException → whole TX rolls back
+        metrics.placed(saved);
         log.info("Order {} placed by user {} for {} {}", saved.getOrderNumber(), user.id(), saved.getTotal(),
                 saved.getCurrency());
         return saved;

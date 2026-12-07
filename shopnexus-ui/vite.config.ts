@@ -19,7 +19,7 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       // dev: forward API calls to the Spring Boot backend (same-origin for the browser, no CORS needed)
       proxy: {
-        '/api': { target: env.API_PROXY_TARGET || 'http://localhost:8080', changeOrigin: true },
+        '/api': { target: env.API_PROXY_TARGET || 'http://localhost:8081', changeOrigin: true },
       },
     },
   };

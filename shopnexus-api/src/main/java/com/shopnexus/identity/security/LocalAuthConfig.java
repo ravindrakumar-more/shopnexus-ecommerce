@@ -69,7 +69,7 @@ class LocalAuthConfig {
             this.props = props;
         }
 
-        record TokenRequest(@NotBlank @Email String email, String name, boolean admin) {
+        record TokenRequest(@NotBlank @Email String email, String name, Boolean admin) {
         }
 
         record TokenResponse(String accessToken, long expiresIn) {
@@ -85,7 +85,7 @@ class LocalAuthConfig {
                     .claim(props.claim("email"), req.email().toLowerCase())
                     .claim(props.claim("email_verified"), true)
                     .claim(props.claim("name"), req.name() == null ? req.email() : req.name())
-                    .claim(props.claim("roles"), req.admin() ? List.of("ADMIN") : List.of())
+                    .claim(props.claim("roles"), Boolean.TRUE.equals(req.admin()) ? List.of("ADMIN") : List.of())
                     .build();
             var header = JwsHeader.with(MacAlgorithm.HS256).build();
             var token = encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();

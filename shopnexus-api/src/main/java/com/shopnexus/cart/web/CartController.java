@@ -38,10 +38,10 @@ class CartController {
         this.carts = carts;
     }
 
-    record AddItem(@NotNull Long productId, @Min(1) @Max(10) int qty) {
+    record AddItem(@NotNull Long productId, @NotNull @Min(1) @Max(10) Integer qty) {
     }
 
-    record SetQty(@Min(0) @Max(10) int qty) {
+    record SetQty(@NotNull @Min(0) @Max(10) Integer qty) {
     }
 
     record MergeRequest(@Size(max = 50) List<@Valid AddItem> items) {

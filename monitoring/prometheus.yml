@@ -1,0 +1,13 @@
+# Prometheus scrapes the Spring Boot actuator endpoint of whichever ShopNexus variant is running.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: shopnexus-api
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["api:8081"]          # multi-image stack
+        labels: { deployment: multi-image }
+      - targets: ["app:8081"]          # single-application image (profile "single")
+        labels: { deployment: single-app }

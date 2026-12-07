@@ -43,15 +43,17 @@ public class OrderService implements OrderApi {
     private final PaymentApi payments;
     private final IdentityApi identity;
     private final ApplicationEventPublisher events;
+    private final OrderMetrics metrics;
 
     OrderService(OrderRepository orders, InventoryApi inventory, CartApi cart, PaymentApi payments,
-            IdentityApi identity, ApplicationEventPublisher events) {
+            IdentityApi identity, ApplicationEventPublisher events, OrderMetrics metrics) {
         this.orders = orders;
         this.inventory = inventory;
         this.cart = cart;
         this.payments = payments;
         this.identity = identity;
         this.events = events;
+        this.metrics = metrics;
     }
 
     /* ---------------- queries ---------------- */
@@ -102,18 +104,22 @@ public class OrderService implements OrderApi {
             }
             return;
         }
+        order.attachPayment(e.paymentId());
         order.transitionTo(OrderStatus.CONFIRMED,
                 e.method().name().equals("COD") ? "Cash on delivery accepted" : "Payment received", "system");
         inventory.commit(order.getId());
         cart.clear(order.getUserId());
         events.publishEvent(confirmed(order));
+        metrics.confirmed(order);
     }
 
     @Transactional
     public void onPaymentFailed(PaymentFailed e) {
         orders.findById(e.orderId()).filter(o -> o.getStatus() == OrderStatus.PENDING_PAYMENT).ifPresent(o -> {
+            o.attachPayment(e.paymentId());
             o.transitionTo(OrderStatus.PAYMENT_FAILED, e.reason(), "system");
             inventory.release(o.getId());
+            metrics.paymentFailed(o);
         });
     }
 
@@ -152,6 +158,7 @@ public class OrderService implements OrderApi {
 
     private void cancel(Order order, String note, String actor) {
         var from = order.transitionTo(OrderStatus.CANCELLED, note, actor);
+        metrics.cancelled(order);
         inventory.restock(order.getId());
         payments.refundForOrder(order.getId(), note);
         if (from != OrderStatus.PENDING_PAYMENT) {

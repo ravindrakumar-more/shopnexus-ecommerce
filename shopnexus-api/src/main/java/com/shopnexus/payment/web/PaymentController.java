@@ -50,6 +50,13 @@ class PaymentController {
         return payments.confirm(paymentId, user.id(), body == null ? null : body.simulateApproval());
     }
 
+    @PostMapping("/paynexus/callback")
+    @Operation(summary = "Shopper returned from the PayNexus hosted checkout (signed redirect parameters)")
+    PaymentStatusView callback(@AuthenticationPrincipal AuthenticatedUser user,
+            @org.springframework.web.bind.annotation.RequestBody PaymentService.CallbackParams params) {
+        return payments.handleCallback(params, user.id());
+    }
+
     @GetMapping("/{paymentId}")
     PaymentStatusView status(@PathVariable UUID paymentId, @AuthenticationPrincipal AuthenticatedUser user) {
         return payments.status(paymentId, user.id());
@@ -64,9 +71,10 @@ class PaymentController {
             return ResponseEntity.status(401).build();
         }
         var node = json.readTree(payload);
-        var intentId = node.path("data").path("id").asString(node.path("payment_intent").asString(null));
-        if (intentId == null || intentId.isBlank()) return ResponseEntity.badRequest().build();
-        payments.onGatewayUpdate(intentId);
+        var sessionId = node.path("data").path("sessionId").asString(null);
+        if (sessionId == null || sessionId.isBlank()) return ResponseEntity.badRequest().build();
+        log.info("PayNexus webhook {} for session {}", node.path("event").asString(""), sessionId);
+        payments.onGatewayUpdate(sessionId);
         return ResponseEntity.ok().build();
     }
 }

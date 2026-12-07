@@ -59,6 +59,9 @@ public class Payment extends AuditedEntity {
     @Column(name = "gateway_ref", length = 100, unique = true)
     private String gatewayRef;
 
+    @Column(name = "gateway_payment_id", length = 100)
+    private String gatewayPaymentId;
+
     @Column(name = "client_secret")
     private String clientSecret;
 
@@ -88,10 +91,14 @@ public class Payment extends AuditedEntity {
         this.status = Status.CREATED;
     }
 
-    void attachIntent(String gatewayRef, String clientSecret, String checkoutUrl) {
-        this.gatewayRef = gatewayRef;
-        this.clientSecret = clientSecret;
+    void attachSession(String sessionId, String checkoutUrl) {
+        this.gatewayRef = sessionId;
         this.checkoutUrl = checkoutUrl;
+    }
+
+    void succeed(String gatewayPaymentId) {
+        this.gatewayPaymentId = gatewayPaymentId;
+        succeed();
     }
 
     boolean isFinal() {
@@ -115,10 +122,6 @@ public class Payment extends AuditedEntity {
 
     void refund() {
         status = Status.REFUNDED;
-    }
-
-    long amountMinor() {
-        return amount.movePointRight(2).longValueExact();
     }
 
     private static String truncate(String s) {

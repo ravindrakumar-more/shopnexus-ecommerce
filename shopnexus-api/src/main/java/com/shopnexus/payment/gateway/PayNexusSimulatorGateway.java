@@ -1,5 +1,6 @@
 package com.shopnexus.payment.gateway;
 
+import java.math.BigDecimal;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -10,8 +11,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
- * In-process PayNexus sandbox for local development and demos. An intent stays REQUIRES_ACTION until the
- * client "completes" it through {@link #complete(String, boolean)} (exposed only in simulator mode).
+ * In-process PayNexus sandbox for local development, tests and demos. A session stays PENDING until the client
+ * "completes" it through {@link #complete(String, boolean)} (exposed only in simulator mode).
  */
 @Component
 @ConditionalOnProperty(name = "shopnexus.payment.paynexus.mode", havingValue = "simulator", matchIfMissing = true)
@@ -19,27 +20,30 @@ public class PayNexusSimulatorGateway implements PayNexusGateway {
 
     private static final Logger log = LoggerFactory.getLogger(PayNexusSimulatorGateway.class);
 
-    private final Map<String, Intent> intents = new ConcurrentHashMap<>();
+    private record SimSession(Session session, BigDecimal amount) {
+    }
+
+    private final Map<String, SimSession> sessions = new ConcurrentHashMap<>();
 
     @Override
-    public Intent createIntent(CreateIntent req) {
-        var id = "pnx_sim_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
-        var intent = new Intent(id, Status.REQUIRES_ACTION, id + "_secret", null, null);
-        intents.put(id, intent);
-        log.info("[PayNexus simulator] intent {} for {} {} ({})", id, req.amountMinor(), req.currency(), req.reference());
-        return intent;
+    public Session createSession(CreateSession req) {
+        var id = "cks_sim_" + random();
+        var session = new Session(id, Status.PENDING, null, null, null, null);
+        sessions.put(id, new SimSession(session, req.amount()));
+        log.info("[PayNexus simulator] session {} for {} {} ({})", id, req.amount(), req.currency(), req.orderId());
+        return session;
     }
 
     @Override
-    public Intent retrieveIntent(String intentId) {
-        var intent = intents.get(intentId);
-        // the simulator is in-memory: intents created before a restart are reported as failed
-        return intent != null ? intent : new Intent(intentId, Status.FAILED, null, null, "Unknown intent");
+    public Session retrieveSession(String sessionId) {
+        var s = sessions.get(sessionId);
+        // in-memory only: sessions created before a restart are reported as expired
+        return s != null ? s.session() : new Session(sessionId, Status.EXPIRED, null, null, null, "Unknown session");
     }
 
     @Override
-    public void refund(String intentId, long amountMinor, String reason) {
-        log.info("[PayNexus simulator] refunded {} on {} ({})", amountMinor, intentId, reason);
+    public void refund(String paymentId, BigDecimal amount, String reason) {
+        log.info("[PayNexus simulator] refunded {} on {} ({})", amount, paymentId, reason);
     }
 
     @Override
@@ -47,9 +51,15 @@ public class PayNexusSimulatorGateway implements PayNexusGateway {
         return true;
     }
 
-    /** Simulates the shopper approving / declining the payment on the PayNexus sheet. */
-    public void complete(String intentId, boolean approve) {
-        intents.computeIfPresent(intentId, (id, i) -> new Intent(id, approve ? Status.SUCCEEDED : Status.FAILED,
-                i.clientSecret(), null, approve ? null : "Payment declined by the bank (simulated)"));
+    /** Simulates the shopper approving / declining on the hosted checkout. */
+    public void complete(String sessionId, boolean approve) {
+        sessions.computeIfPresent(sessionId, (id, s) -> new SimSession(approve
+                ? new Session(id, Status.SUCCEEDED, null, "pay_sim_" + random(), s.amount(), null)
+                : new Session(id, Status.FAILED, null, null, null, "Payment declined by issuing bank (simulated)"),
+                s.amount()));
+    }
+
+    private static String random() {
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 16);
     }
 }

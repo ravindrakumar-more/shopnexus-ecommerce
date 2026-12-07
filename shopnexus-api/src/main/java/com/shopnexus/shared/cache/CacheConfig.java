@@ -39,6 +39,7 @@ public class CacheConfig implements CachingConfigurer {
             @Value("${shopnexus.cache.key-prefix:shopnexus::}") String prefix) {
         return builder -> {
             builder.cacheDefaults(base(prefix, Duration.ofMinutes(10)));
+            builder.enableStatistics(); // hit/miss metrics per cache → Prometheus/Grafana
             for (CacheSpec spec : specs) {
                 var type = jsonMapper.getTypeFactory().constructType(spec.type());
                 var serializer = new JacksonJsonRedisSerializer<>(jsonMapper, type);

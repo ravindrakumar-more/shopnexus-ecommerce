@@ -17,6 +17,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
 
 @RestController
 @RequestMapping("/api/admin/inventory")
@@ -35,7 +36,7 @@ class AdminInventoryController {
         return inventory.all();
     }
 
-    record StockUpdate(@Min(0) @Max(1_000_000) int onHand, @Min(0) Integer reorderLevel) {
+    record StockUpdate(@NotNull @Min(0) @Max(1_000_000) Integer onHand, @Min(0) Integer reorderLevel) {
     }
 
     @PutMapping("/{productId}")

@@ -90,6 +90,8 @@ export const paymentsApi = {
   confirm: (paymentId: string, simulateApproval?: boolean) =>
     api<PaymentStatus>(`/api/payments/${paymentId}/confirm`, { method: 'POST', body: { simulateApproval } }),
   status: (paymentId: string) => api<PaymentStatus>(`/api/payments/${paymentId}`),
+  callback: (p: { sessionId: string; paymentId: string; orderId: string; status: string; signature: string }) =>
+    api<PaymentStatus>('/api/payments/paynexus/callback', { method: 'POST', body: p }),
 };
 
 export const invoicesApi = {

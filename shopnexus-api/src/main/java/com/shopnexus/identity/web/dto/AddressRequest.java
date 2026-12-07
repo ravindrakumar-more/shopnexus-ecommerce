@@ -13,5 +13,9 @@ public record AddressRequest(
         @NotBlank @Size(max = 100) String city,
         @NotBlank @Size(max = 100) String state,
         @NotBlank @Pattern(regexp = "^\\d{6}$", message = "must be a 6 digit pincode") String pincode,
-        boolean makeDefault) {
+        Boolean makeDefault) {
+
+    public boolean isMakeDefault() {
+        return Boolean.TRUE.equals(makeDefault);
+    }
 }

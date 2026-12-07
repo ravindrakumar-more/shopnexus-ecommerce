@@ -1,0 +1,13 @@
+# Build context for the root (single-application) Dockerfile
+.git
+.github
+**/node_modules
+**/dist
+**/target
+**/.env
+**/.env.*
+!**/.env.example
+shopnexus-ui/.bolt
+**/.DS_Store
+**/.idea
+**/.vscode

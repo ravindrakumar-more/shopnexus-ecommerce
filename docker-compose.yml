@@ -1,0 +1,173 @@
+# ShopNexus — complete multi-container deployment.
+#
+#   cp .env.example .env        # fill in credentials (see docs/CONFIGURATION.md)
+#   docker compose up -d --build
+#   docker compose --profile search up -d --build    # + Elasticsearch-backed search (set SEARCH_ENGINE=elasticsearch)
+#
+# Images: shopnexus-api (Spring Boot, JRE 25) · shopnexus-ui (nginx serving the SPA, proxying /api)
+#         postgres · redis · prometheus · grafana · elasticsearch (profile "search") · shopnexus-app (profile "single")
+name: shopnexus
+
+x-api-env: &api-env
+  SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-local-auth}
+  DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-shopnexus}
+  DB_USERNAME: ${POSTGRES_USER:-shopnexus}
+  DB_PASSWORD: ${POSTGRES_PASSWORD:-shopnexus}
+  REDIS_URL: redis://redis:6379
+  ELASTICSEARCH_URL: http://elasticsearch:9200
+  SEARCH_ENGINE: ${SEARCH_ENGINE:-postgres}
+  ELASTICSEARCH_HEALTH_ENABLED: ${ELASTICSEARCH_HEALTH_ENABLED:-false}
+  APP_PUBLIC_URL: ${APP_PUBLIC_URL_DOCKER:-http://localhost:8088}
+  CORS_ALLOWED_ORIGINS: ${APP_PUBLIC_URL_DOCKER:-http://localhost:8088}
+  AUTH0_ISSUER_URI: ${AUTH0_ISSUER_URI:-https://example.auth0.com/}
+  AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:-https://api.shopnexus.app}
+  AUTH0_CLAIM_NAMESPACE: ${AUTH0_CLAIM_NAMESPACE:-https://shopnexus.app/}
+  ADMIN_EMAILS: ${ADMIN_EMAILS:-admin@shopnexus.app}
+  DEV_JWT_SECRET: ${DEV_JWT_SECRET:-local-dev-secret-change-me-at-least-32-chars}
+  PAYNEXUS_MODE: ${PAYNEXUS_MODE:-simulator}
+  PAYNEXUS_BASE_URL: ${PAYNEXUS_BASE_URL_DOCKER:-http://host.docker.internal:8080/gateway/v1}
+  PAYNEXUS_API_KEY: ${PAYNEXUS_API_KEY:-}
+  PAYNEXUS_API_SECRET: ${PAYNEXUS_API_SECRET:-}
+  PAYNEXUS_WEBHOOK_SECRET: ${PAYNEXUS_WEBHOOK_SECRET:-}
+  PAYNEXUS_CALLBACK_URL: ${PAYNEXUS_CALLBACK_URL_DOCKER:-http://localhost:8088/checkout/return}
+  BREVO_API_KEY: ${BREVO_API_KEY:-}
+  BREVO_SENDER_EMAIL: ${BREVO_SENDER_EMAIL:-}
+  BREVO_SENDER_NAME: ${BREVO_SENDER_NAME:-ShopNexus}
+  INVOICE_SELLER_NAME: ${INVOICE_SELLER_NAME:-ShopNexus Retail}
+  INVOICE_SELLER_ADDRESS: ${INVOICE_SELLER_ADDRESS:-Bengaluru, Karnataka, India}
+  INVOICE_SELLER_EMAIL: ${INVOICE_SELLER_EMAIL:-support@shopnexus.app}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-shopnexus}
+      POSTGRES_USER: ${POSTGRES_USER:-shopnexus}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shopnexus}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 12
+
+  elasticsearch:
+    image: elasticsearch:9.5.7
+    profiles: ["search"]
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      retries: 20
+
+  api:
+    build: ./shopnexus-api
+    image: shopnexus-api:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    environment: *api-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # exposed for PayNexus webhooks and Swagger UI; the storefront reaches the API through nginx
+    ports:
+      - "${API_HOST_PORT:-8081}:8081"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  ui:
+    build:
+      context: ./shopnexus-ui
+      args:
+        VITE_AUTH0_DOMAIN: ${VITE_AUTH0_DOMAIN:-}
+        VITE_AUTH0_CLIENT_ID: ${VITE_AUTH0_CLIENT_ID:-}
+        VITE_AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:-https://api.shopnexus.app}
+    image: shopnexus-ui:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    environment:
+      API_UPSTREAM: http://api:8081
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${UI_HOST_PORT:-8088}:80"
+
+  # ── Observability: Prometheus scrapes /actuator/prometheus, Grafana shows the provisioned dashboard ──
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - promdata:/prometheus
+    ports:
+      - "${PROMETHEUS_HOST_PORT:-9090}:9090"
+
+  grafana:
+    image: grafana/grafana:13.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/shopnexus-overview.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafanadata:/var/lib/grafana
+    depends_on:
+      - prometheus
+    ports:
+      - "${GRAFANA_HOST_PORT:-3001}:3000"
+
+  # Single-application alternative (root Dockerfile: UI bundled into the API jar). Use INSTEAD of api + ui:
+  #   docker compose --profile single up -d --build postgres redis app      →  http://localhost:8090
+  app:
+    profiles: ["single"]
+    build:
+      context: .
+      args:
+        VITE_AUTH0_DOMAIN: ${VITE_AUTH0_DOMAIN:-}
+        VITE_AUTH0_CLIENT_ID: ${VITE_AUTH0_CLIENT_ID:-}
+        VITE_AUTH0_AUDIENCE: ${AUTH0_AUDIENCE:-https://api.shopnexus.app}
+    image: shopnexus-app:${IMAGE_TAG:-local}
+    restart: unless-stopped
+    environment:
+      <<: *api-env
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL_SINGLE:-http://localhost:8090}
+      CORS_ALLOWED_ORIGINS: ${APP_PUBLIC_URL_SINGLE:-http://localhost:8090}
+      PAYNEXUS_CALLBACK_URL: ${PAYNEXUS_CALLBACK_URL_SINGLE:-http://localhost:8090/checkout/return}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${SINGLE_HOST_PORT:-8090}:8081"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  pgdata:
+  esdata:
+  promdata:
+  grafanadata:

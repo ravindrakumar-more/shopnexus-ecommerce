@@ -1,26 +1,33 @@
 package com.shopnexus.payment.gateway;
 
+import java.math.BigDecimal;
+
 /**
- * Port to the PayNexus payment gateway. Amounts are in minor units (paise).
- * Adapters: {@link PayNexusHttpGateway} (real API) and {@link PayNexusSimulatorGateway} (sandbox, no network).
+ * Port to the PayNexus Payment Gateway API ({@code /gateway/v1}, see PayNexus docs/api/PAYMENT_GATEWAY_API.md).
+ * Adapters: {@link PayNexusHttpGateway} (real API) and {@link PayNexusSimulatorGateway} (in-process sandbox).
+ * <p>
+ * Flow: create a checkout session → customer pays on the hosted {@code checkoutUrl} → PayNexus redirects to the
+ * callback URL with a signed result and/or sends a webhook → the server re-reads the session/payment.
  */
 public interface PayNexusGateway {
 
-    Intent createIntent(CreateIntent request);
+    Session createSession(CreateSession request);
 
-    /** Authoritative status from the gateway; the browser's word is never trusted. */
-    Intent retrieveIntent(String intentId);
+    /** Authoritative state of a checkout session (and its payment, once one exists). */
+    Session retrieveSession(String sessionId);
 
-    void refund(String intentId, long amountMinor, String reason);
+    void refund(String paymentId, BigDecimal amount, String reason);
 
     boolean isSimulator();
 
-    record CreateIntent(long amountMinor, String currency, String reference, String customerEmail,
-            String idempotencyKey, String returnUrl) {
+    /** @param amount rupees with at most two decimals; {@code orderId} must be unique per merchant */
+    record CreateSession(BigDecimal amount, String currency, String orderId, String description, String customerEmail,
+            String callbackUrl, String idempotencyKey) {
     }
 
-    enum Status { REQUIRES_ACTION, PROCESSING, SUCCEEDED, FAILED, CANCELLED }
+    enum Status { PENDING, SUCCEEDED, FAILED, CANCELLED, EXPIRED }
 
-    record Intent(String id, Status status, String clientSecret, String checkoutUrl, String failureReason) {
+    record Session(String id, Status status, String checkoutUrl, String paymentId, BigDecimal paidAmount,
+            String failureReason) {
     }
 }
