@@ -100,6 +100,12 @@ class CheckoutFlowIntegrationTest {
                     .retrieve().body(byte[].class);
             assertThat(new String(pdf, 0, 5)).isEqualTo("%PDF-");
         });
+        // admin dashboard aggregates revenue while the order is paid
+        var adminToken = token("admin@shopnexus.app", true);
+        var paidDashboard = http.get().uri("/api/admin/dashboard").header("Authorization", adminToken).retrieve().body(MAP);
+        var daily = (List<?>) ((Map<String, Object>) paidDashboard.get("orders")).get("daily");
+        assertThat(daily).hasSize(1);
+
         var emptyCart = http.get().uri("/api/cart").header("Authorization", auth).retrieve().body(MAP);
         assertThat(emptyCart.get("count")).isEqualTo(0);
 

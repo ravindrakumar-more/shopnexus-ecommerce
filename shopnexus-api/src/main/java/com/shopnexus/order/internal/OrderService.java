@@ -84,10 +84,15 @@ public class OrderService implements OrderApi {
         long total = byStatus.values().stream().mapToLong(Long::longValue).sum();
         var revenue = orders.revenue(Arrays.stream(OrderStatus.values()).filter(OrderStatus::countsAsRevenue).toList());
         var daily = orders.dailyRevenue(Instant.now().minus(Duration.ofDays(days))).stream()
-                .map(r -> new DailyRevenue(((Date) r[0]).toLocalDate(), ((Number) r[1]).longValue(),
+                .map(r -> new DailyRevenue(toLocalDate(r[0]), ((Number) r[1]).longValue(),
                         new BigDecimal(r[2].toString())))
                 .toList();
         return new OrderStats(total, revenue, byStatus, daily);
+    }
+
+    /** Native date columns come back as LocalDate (Hibernate 7) or java.sql.Date depending on the driver path. */
+    private static java.time.LocalDate toLocalDate(Object value) {
+        return value instanceof Date d ? d.toLocalDate() : (java.time.LocalDate) value;
     }
 
     /* ---------------- commands ---------------- */
